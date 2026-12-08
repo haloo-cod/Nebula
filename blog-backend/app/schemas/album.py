@@ -34,6 +34,9 @@ class AlbumCreate(BaseModel):
     title: str
     description: str = ""
     orientation: str = "portrait"  # 'portrait' | 'landscape'
+    # 自定义日期（YYYY.MM.DD 或 YYYY-MM-DD）；留空时默认使用创建时间。
+    date: str | None = None
+    cover_image_id: int | None = None
 
 
 class AlbumUpdate(BaseModel):
@@ -41,6 +44,8 @@ class AlbumUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     orientation: str | None = None
+    # 省略时保留原日期；传空串或 null 时清除自定义日期并回退到创建时间。
+    date: str | None = None
     # 省略时保留原封面；显式 null 清空指定封面并使用首张照片作为回退。
     cover_image_id: int | None = None
 
@@ -54,7 +59,7 @@ class AlbumResponse(BaseModel):
     cover_url: str          # 封面 URL：cover_image_id 指定 or 第一张照片
     cover_image_id: int | None = None
     photo_count: int
-    date: str               # 格式化的创建时间 'YYYY.MM'
+    date: str               # 相册展示日期 'YYYY.MM.DD'（优先自定义，回退创建时间）
     created_at: datetime
     preview_photos: list[PhotoResponse]  # 前 3 张照片（卡片堆叠效果用）
 

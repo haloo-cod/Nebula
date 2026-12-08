@@ -20,6 +20,7 @@ from app.schemas.album import (
     PhotoResponse,
 )
 from app.services.album import (
+    _get_cover_url,
     add_photo,
     create_album,
     delete_album,
@@ -27,6 +28,7 @@ from app.services.album import (
     list_albums,
     remove_photo,
     reorder_photos,
+    resolve_album_date,
     update_album,
     update_photo,
 )
@@ -63,16 +65,28 @@ async def create(
     _: User = Depends(require_admin),
 ):
     """创建相册（管理员）"""
-    album = await create_album(db, title=data.title, description=data.description, orientation=data.orientation)
+    try:
+        album = await create_album(
+            db,
+            title=data.title,
+            description=data.description,
+            orientation=data.orientation,
+            album_date=data.date,
+            cover_image_id=data.cover_image_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    cover_url = await _get_cover_url(db, album)
     return AlbumResponse(
         id=album.id,
         title=album.title,
         description=album.description,
         orientation=album.orientation,
-        cover_url="",
+        cover_url=cover_url,
         cover_image_id=album.cover_image_id,
         photo_count=0,
-        date=album.created_at.strftime("%Y.%m") if album.created_at else "",
+        date=resolve_album_date(album),
         created_at=album.created_at,
         preview_photos=[],
     )
@@ -94,7 +108,9 @@ async def update(
             description=data.description,
             orientation=data.orientation,
             cover_image_id=data.cover_image_id,
+            album_date=data.date,
             update_cover="cover_image_id" in data.model_fields_set,
+            update_date="date" in data.model_fields_set,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

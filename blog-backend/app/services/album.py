@@ -2,6 +2,9 @@
 相册 service — CRUD + 照片管理
 """
 
+from datetime import datetime, timezone
+import re
+
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,10 +12,43 @@ from sqlalchemy.orm import selectinload
 from app.models.album import Album, AlbumPhoto
 from app.models.image import UploadedImage
 
+_ALBUM_DATE_PATTERN = re.compile(r"^\d{4}[.-]\d{2}[.-]\d{2}$")
 
-def _format_date(dt) -> str:
-    """格式化日期为 'YYYY.MM'"""
-    return dt.strftime("%Y.%m") if dt else ""
+
+def _format_date(dt: datetime | None) -> str:
+    """格式化日期为 'YYYY.MM.DD'"""
+    return dt.strftime("%Y.%m.%d") if dt else ""
+
+
+def normalize_album_date(value: str | None) -> str:
+    """校验并规范化相册日期为 'YYYY.MM.DD'；空值返回空串（回退到创建时间）。"""
+    if value is None:
+        return ""
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if not _ALBUM_DATE_PATTERN.fullmatch(cleaned):
+        raise ValueError("相册日期格式无效，请使用 YYYY.MM.DD")
+    normalized = cleaned.replace("-", ".")
+    try:
+        datetime.strptime(normalized, "%Y.%m.%d")
+    except ValueError as exc:
+        raise ValueError("相册日期无效，请检查年月日") from exc
+    return normalized
+
+
+def resolve_album_date(album: Album) -> str:
+    """获取相册对外展示日期：优先自定义日期，未设置时回退到创建时间。"""
+    return album.album_date or _format_date(album.created_at)
+
+
+def _created_at_sort_key(album: Album) -> datetime:
+    """将 created_at 统一为无时区 UTC datetime，避免混合时区排序报错。"""
+    if album.created_at is None:
+        return datetime.min
+    if album.created_at.tzinfo is not None:
+        return album.created_at.astimezone(timezone.utc).replace(tzinfo=None)
+    return album.created_at
 
 
 async def _get_cover_url(db: AsyncSession, album: Album, photos_data: list | None = None) -> str:
@@ -44,11 +80,15 @@ async def _get_cover_url(db: AsyncSession, album: Album, photos_data: list | Non
 
 
 async def list_albums(db: AsyncSession) -> list[dict]:
-    """获取相册列表（含封面 URL、照片数量和前 3 张预览图）"""
-    # 查询所有相册
-    stmt = select(Album).order_by(Album.created_at.desc())
+    """获取相册列表（按展示日期倒序，同日期按创建时间倒序）"""
+    # 查询所有相册后按生效日期（YYYY.MM.DD）+ 创建时间倒序排列
+    stmt = select(Album).order_by(Album.created_at.desc(), Album.id.desc())
     result = await db.execute(stmt)
     albums = list(result.scalars().all())
+    albums.sort(
+        key=lambda album: (resolve_album_date(album), _created_at_sort_key(album), album.id),
+        reverse=True,
+    )
 
     items = []
     for album in albums:
@@ -88,7 +128,7 @@ async def list_albums(db: AsyncSession) -> list[dict]:
             "cover_url": cover_url,
             "cover_image_id": album.cover_image_id,
             "photo_count": photo_count,
-            "date": _format_date(album.created_at),
+            "date": resolve_album_date(album),
             "created_at": album.created_at,
             "preview_photos": preview_photos,
         })
@@ -130,7 +170,7 @@ async def get_album_detail(db: AsyncSession, album_id: int) -> dict | None:
         "cover_url": cover_url,
         "cover_image_id": album.cover_image_id,
         "photo_count": len(photos_data),
-        "date": _format_date(album.created_at),
+        "date": resolve_album_date(album),
         "created_at": album.created_at,
         "photos": photos_data,
     }
@@ -141,9 +181,25 @@ async def create_album(
     title: str,
     description: str = "",
     orientation: str = "portrait",
+    album_date: str | None = None,
+    cover_image_id: int | None = None,
 ) -> Album:
     """创建相册"""
-    album = Album(title=title, description=description, orientation=orientation)
+    normalized_date = normalize_album_date(album_date)
+    if cover_image_id is not None:
+        img_result = await db.execute(
+            select(UploadedImage).where(UploadedImage.id == cover_image_id)
+        )
+        if not img_result.scalar_one_or_none():
+            raise ValueError(f"图片 ID {cover_image_id} 不存在")
+
+    album = Album(
+        title=title,
+        description=description,
+        orientation=orientation,
+        album_date=normalized_date,
+        cover_image_id=cover_image_id,
+    )
     db.add(album)
     await db.commit()
     await db.refresh(album)
@@ -157,10 +213,12 @@ async def update_album(
     description: str | None = None,
     orientation: str | None = None,
     cover_image_id: int | None = None,
+    album_date: str | None = None,
     *,
     update_cover: bool = False,
+    update_date: bool = False,
 ) -> dict | None:
-    """更新相册信息；update_cover 区分封面字段省略与显式清空。"""
+    """更新相册信息；update_cover / update_date 区分字段省略与显式清空。"""
     result = await db.execute(select(Album).where(Album.id == album_id))
     album = result.scalar_one_or_none()
     if not album:
@@ -172,6 +230,8 @@ async def update_album(
         album.description = description
     if orientation is not None:
         album.orientation = orientation
+    if update_date:
+        album.album_date = normalize_album_date(album_date)
     if update_cover:
         if cover_image_id is not None:
             # 显式清空只解除封面关联，不删除图片；非空 ID 仍需验证存在。
