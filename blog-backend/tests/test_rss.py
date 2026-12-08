@@ -19,7 +19,9 @@ from app.config import settings
 from app.database import get_db
 from app.models import Base
 from app.models.post import Post
+from app.models.profile import Profile
 from app.models.site_config import SiteConfig
+from app.services.rss import ATOM_NAMESPACE, CONTENT_NAMESPACE, DC_NAMESPACE, MEDIA_NAMESPACE, build_rss
 
 
 @pytest_asyncio.fixture
@@ -53,15 +55,35 @@ def feed_items(response):
 
 
 @pytest.mark.asyncio
-async def test_public_feed_xml_metadata_urls_and_drafts(rss_client):
+async def test_public_feed_xml_metadata_urls_full_content_and_drafts(rss_client):
     client, session, _ = rss_client
     session.add_all([
+        Profile(id=1, name="Starlitn", avatar_url="/uploads/images/avatar.jpg"),
         SiteConfig(key="friends_exchange_info", value=json.dumps({
-            "name": "星夜 & <博客>", "bio": "介绍 & 思考", "rss_url": "https://feeds.example.com/custom"
+            "name": "星夜 & <博客>",
+            "bio": "介绍 & 思考",
+            "avatar": "/uploads/images/site-logo.webp",
+            "rss_url": "https://feeds.example.com/custom",
         })),
-        Post(id=1, slug="中文 &?#", title="中文 & <标题>", date="2026-10-20",
-             description="摘要 & 简介", category="技术 & 生活", content_html="不应泄漏的完整正文"),
-        Post(id=2, slug="draft", title="草稿机密", date="2026-12-1", is_draft=True),
+        Post(
+            id=1,
+            slug="中文 &?#",
+            title="中文 & <标题>",
+            date="2026-10-20",
+            description="摘要 & 简介",
+            cover_url="/uploads/images/cover.webp",
+            category="技术 & 生活",
+            tags=["RSS", "技术 & 生活", "Python"],
+            content_html=(
+                '<p>完整正文 &amp; 片段</p>'
+                '<img src="/uploads/images/pic.webp" alt="插图" onclick="alert(1)" />'
+                '<a href="/post/other">站内链接</a>'
+                '<a href="javascript:alert(1)">危险链接</a>'
+                '<script>alert("xss")</script>'
+                '<pre><code>x = "a]]>b"</code></pre>'
+            ),
+        ),
+        Post(id=2, slug="draft", title="草稿机密", date="2026-12-1", is_draft=True, content_html="<p>机密内容</p>"),
     ])
     await session.commit()
 
@@ -69,17 +91,60 @@ async def test_public_feed_xml_metadata_urls_and_drafts(rss_client):
     channel, items = feed_items(response)
     assert response.headers["content-type"] == "application/rss+xml; charset=utf-8"
     assert response.headers["cache-control"] == "public, max-age=300"
+    assert 'xmlns:content="http://purl.org/rss/1.0/modules/content/"' in response.text
+    assert "<![CDATA[" in response.text
     assert channel.findtext("title") == "星夜 & <博客>"
     assert channel.findtext("description") == "介绍 & 思考"
     assert channel.findtext("link") == "https://blog.example.com/"
-    assert channel.find("{http://www.w3.org/2005/Atom}link").attrib["href"] == "https://blog.example.com/api/v1/rss.xml"
+    assert channel.findtext("generator") == "Starlit Blog"
+    assert channel.find(f"{{{ATOM_NAMESPACE}}}link").attrib["href"] == "https://blog.example.com/api/v1/rss.xml"
+    assert channel.findtext("image/url") == "https://blog.example.com/uploads/images/site-logo.webp"
+    assert channel.findtext("image/title") == "星夜 & <博客>"
     assert len(items) == 1
     assert items[0].findtext("title") == "中文 & <标题>"
     assert items[0].findtext("description") == "摘要 & 简介"
-    assert items[0].findtext("category") == "技术 & 生活"
+    assert items[0].findtext(f"{{{DC_NAMESPACE}}}creator") == "Starlitn"
+    assert [el.text for el in items[0].findall("category")] == ["技术 & 生活", "RSS", "Python"]
     assert items[0].findtext("link") == "https://blog.example.com/post/" + quote("中文 &?#", safe="")
     assert items[0].find("guid").attrib["isPermaLink"] == "false"
-    assert "完整正文" not in response.text and "草稿机密" not in response.text
+
+    encoded = items[0].findtext(f"{{{CONTENT_NAMESPACE}}}encoded")
+    assert encoded is not None
+    assert "完整正文 &amp; 片段" in encoded
+    assert 'src="https://blog.example.com/uploads/images/pic.webp"' in encoded
+    assert 'href="https://blog.example.com/post/other"' in encoded
+    assert 'x = "a]]>b"' in encoded
+    assert "onclick" not in encoded
+    assert "javascript:" not in encoded
+    assert "<script>" not in encoded
+
+    media = items[0].find(f"{{{MEDIA_NAMESPACE}}}content")
+    assert media is not None
+    assert media.attrib == {
+        "url": "https://blog.example.com/uploads/images/cover.webp",
+        "medium": "image",
+        "type": "image/webp",
+    }
+    assert "草稿机密" not in response.text and "机密内容" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_root_rss_alias_uses_root_self_link(rss_client):
+    _, session, _ = rss_client
+    session.add(Post(id=1, slug="hello", title="你好", date="2026-10-20", content_html="<p>正文</p>"))
+    await session.commit()
+
+    xml_bytes = await build_rss(session, self_path="/rss.xml")
+    root = ET.fromstring(xml_bytes)
+    channel = root.find("channel")
+    assert channel is not None
+    assert channel.find(f"{{{ATOM_NAMESPACE}}}link").attrib["href"] == "https://blog.example.com/rss.xml"
+    assert channel.find(f"item/{{{CONTENT_NAMESPACE}}}encoded").text == "<p>正文</p>"
+
+    # 验证 app.main 已直接挂载根路径 /rss.xml 路由
+    from app.main import app as main_app
+
+    assert any(getattr(route, "path", None) == "/rss.xml" for route in main_app.routes)
 
 
 @pytest.mark.asyncio
