@@ -70,9 +70,10 @@ export interface Album {
   title: string // 相册标题
   description: string // 相册简介,可能为空串
   cover: string // 封面照片 URL(照片堆叠最上层)
-  date: string // 相册日期标签,格式不限(如 2026.05)
+  date: string // 相册日期标签(如 2026.10.31)
   orientation: 'landscape' | 'portrait' // 照片墙堆叠方向,管理后台可按相册选择;决定概览照片栈的宽高比
-  photos: AlbumPhoto[] // 全部照片;堆叠的中/底层取 photos[1]/photos[2],不足时条件渲染
+  photoCount: number // 相册内照片总数(列表接口仅下发前 3 张预览图,计数以此字段为准)
+  photos: AlbumPhoto[] // 预览图(列表页最多 3 张用于堆叠)或全部照片(详情页)
 }
 
 /** 从 EPUB 内部自动解析出的图书元数据 */

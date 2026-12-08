@@ -206,7 +206,7 @@ describe.each(detailCases)('$name详情请求生命周期', (testCase) => {
 function album(id: string): Album {
   return {
     id, title: `album ${id}`, description: '', cover: '', date: '2026-10-26',
-    orientation: 'landscape', photos: [],
+    orientation: 'landscape', photoCount: 0, photos: [],
   }
 }
 

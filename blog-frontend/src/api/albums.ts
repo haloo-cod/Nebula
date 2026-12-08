@@ -65,6 +65,7 @@ function toFrontendAlbum(item: ApiAlbumItem): Album {
     cover: resolveUrl(item.cover_url),
     date: item.date,
     orientation: item.orientation as 'landscape' | 'portrait',
+    photoCount: item.photo_count,
     photos,
   }
 }
@@ -83,6 +84,7 @@ function toFrontendAlbumDetail(detail: ApiAlbumDetail): Album {
     cover: resolveUrl(detail.cover_url),
     date: detail.date,
     orientation: detail.orientation as 'landscape' | 'portrait',
+    photoCount: detail.photo_count,
     photos,
   }
 }
