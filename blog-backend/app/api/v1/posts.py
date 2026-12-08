@@ -295,6 +295,27 @@ async def post_stats(db: AsyncSession = Depends(get_db)):
     return [PostStat(label=y, count=c) for y, c in sorted(counts.items())]
 
 
+@router.get("/categories", response_model=list[str])
+async def post_categories(
+    include_drafts: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    user: User | None = Depends(get_optional_current_user),
+):
+    """获取已有博文分类列表（按文章数量降序、名称升序去重）。"""
+    if include_drafts and (user is None or not user.is_admin):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="需要管理员权限")
+    query = select(Post.category)
+    if not include_drafts:
+        query = query.where(Post.is_draft == False)  # noqa: E712
+    result = await db.execute(query)
+    counts: dict[str, int] = {}
+    for (raw_category,) in result.all():
+        name = (raw_category or "").strip()
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    return [name for name, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+
+
 @router.get("/{slug}", response_model=PostDetail)
 async def get_post(
     slug: str,
@@ -354,7 +375,7 @@ async def create_post(
         description=body.description,
         date=body.date,
         cover_url=body.cover_url,
-        category=body.category,
+        category=body.category.strip(),
         tags=body.tags,
         is_draft=body.is_draft,
         is_pinned=body.is_pinned,
@@ -406,7 +427,7 @@ async def update_post(
     if body.cover_url is not None:
         post.cover_url = body.cover_url
     if body.category is not None:
-        post.category = body.category
+        post.category = body.category.strip()
     if body.tags is not None:
         post.tags = body.tags
     if body.is_draft is not None:
