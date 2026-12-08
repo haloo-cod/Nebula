@@ -4,13 +4,14 @@
  * 集成 Vditor Markdown 编辑器（支持 sv/ir/wysiwyg 三种模式切换）
  * 图片粘贴/拖拽自动上传到后端图床
  */
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import Vditor from 'vditor'
 import 'vditor/dist/index.css'
 import { api, resolveUrl } from '@/api/client'
+import { fetchPostCategories } from '@/api/posts'
 import { uploadEditorImages } from '@/utils/editorUpload'
 import { useStorageBackend } from '@/admin/composables/useStorageBackend'
 import StorageBackendSelect from '@/admin/components/StorageBackendSelect.vue'
@@ -51,13 +52,41 @@ const form = ref({
   slug: '',
   title: '',
   description: '',
-  date: '',
+  date: '' as string | null,
   cover_url: '',
   category: '',
   tags: [] as string[],
   is_draft: false,
   is_pinned: false,
   content_md: '',
+})
+
+/** 获取本地当天日期（YYYY-MM-DD），作为新建文章时的默认发布日期。 */
+function formatTodayIsoDate(): string {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+/** 将历史不补零日期（如 2026-7-22）规范化为 YYYY-MM-DD，确保日期选择器正确回填。 */
+function normalizePostDate(raw: string | null | undefined): string {
+  const trimmed = (raw || '').trim()
+  const match = /^(\d{4})[-.](\d{1,2})[-.](\d{1,2})$/.exec(trimmed)
+  if (!match) return trimmed
+  const [, year, month, day] = match
+  return `${year}-${month!.padStart(2, '0')}-${day!.padStart(2, '0')}`
+}
+
+/** 已有文章分类列表（供下拉复用） */
+const categories = ref<string[]>([])
+
+/** 合并后端分类与当前文章已填分类，避免编辑时选项缺失。 */
+const categoryOptions = computed(() => {
+  const current = (form.value.category || '').trim()
+  if (!current || categories.value.includes(current)) return categories.value
+  return [current, ...categories.value]
 })
 
 /** 标签输入 */
@@ -131,7 +160,8 @@ function initVditor(content = '') {
         return uploadEditorImages(files, storageBackend.value, (markdown) => {
           if (vditor === editor) editor?.insertMD(markdown)
         }).catch((error: unknown) => {
-          if (vditor === editor) editor?.tip(error instanceof Error ? error.message : '图片上传失败')
+          if (vditor === editor)
+            editor?.tip(error instanceof Error ? error.message : '图片上传失败')
           return null
         })
       },
@@ -185,16 +215,28 @@ async function handleSave() {
 
   saving.value = true
   try {
+    const normalizedCategory = (form.value.category || '').trim()
+    const normalizedDate = normalizePostDate(form.value.date)
+    form.value.category = normalizedCategory
+    form.value.date = normalizedDate
     const payload = {
       ...form.value,
+      date: normalizedDate,
+      category: normalizedCategory,
       content_md,
     }
 
     if (isEdit.value) {
       await api.put(`/api/v1/posts/${form.value.slug}`, payload, true)
+      if (normalizedCategory && !categories.value.includes(normalizedCategory)) {
+        categories.value = [normalizedCategory, ...categories.value]
+      }
       ElMessage.success('文章已更新')
     } else {
       await api.post('/api/v1/posts', payload, true)
+      if (normalizedCategory && !categories.value.includes(normalizedCategory)) {
+        categories.value = [normalizedCategory, ...categories.value]
+      }
       ElMessage.success('文章已创建')
       router.push('/admin/posts')
     }
@@ -244,6 +286,11 @@ function goBack() {
 
 onMounted(() => {
   window.addEventListener('admin-theme-change', handleAdminThemeChange)
+  void fetchPostCategories(true)
+    .then((list) => {
+      categories.value = list
+    })
+    .catch(() => undefined)
   const slug = route.params.id as string
   if (slug && slug !== 'new') {
     isEdit.value = true
@@ -255,7 +302,7 @@ onMounted(() => {
           slug: detail.slug,
           title: detail.title,
           description: detail.description,
-          date: detail.date,
+          date: normalizePostDate(detail.date),
           cover_url: detail.cover_url,
           category: detail.category,
           tags: detail.tags,
@@ -271,6 +318,7 @@ onMounted(() => {
       })
   } else {
     isEdit.value = false
+    form.value.date = formatTodayIsoDate()
     initVditor('')
   }
 })
@@ -311,10 +359,30 @@ onBeforeUnmount(() => {
           />
         </el-form-item>
         <el-form-item label="分类">
-          <el-input v-model="form.category" placeholder="如：技术、生活" />
+          <el-select
+            v-model="form.category"
+            filterable
+            allow-create
+            default-first-option
+            clearable
+            placeholder="选择已有分类，或输入新分类"
+            style="width: 100%"
+            @clear="form.category = ''"
+          >
+            <el-option v-for="cat in categoryOptions" :key="cat" :label="cat" :value="cat" />
+          </el-select>
         </el-form-item>
         <el-form-item label="日期">
-          <el-input v-model="form.date" placeholder="YYYY-MM-DD" />
+          <el-date-picker
+            v-model="form.date"
+            type="date"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            placeholder="选择发布日期"
+            clearable
+            style="width: 100%"
+            @clear="form.date = ''"
+          />
         </el-form-item>
         <el-form-item label="摘要">
           <el-input v-model="form.description" type="textarea" :rows="2" placeholder="文章摘要" />
