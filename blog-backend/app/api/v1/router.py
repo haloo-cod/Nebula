@@ -26,6 +26,7 @@ from app.api.v1.content_stats import router as content_stats_router
 from app.api.v1.r2_migration import router as r2_migration_router
 from app.api.v1.rss import router as rss_router
 from app.api.v1.site import router as site_router
+from app.api.v1.sitemap import router as sitemap_router
 from app.api.v1.storage import router as storage_router
 
 router = APIRouter(prefix="/api/v1")
@@ -51,4 +52,5 @@ router.include_router(content_stats_router)
 router.include_router(r2_migration_router)
 router.include_router(rss_router)
 router.include_router(site_router)
+router.include_router(sitemap_router)
 router.include_router(storage_router)

@@ -27,6 +27,7 @@ from app.services.analytics import utc_now
 from app.services.friend import sync_friends_json
 from app.services.file import resolve_upload_path
 from app.services.rss import build_rss
+from app.services.sitemap import build_sitemap
 
 for _upload_subdir in ("images", "books", "files", "backgrounds"):
     (settings.UPLOAD_DIR / _upload_subdir).mkdir(parents=True, exist_ok=True)
@@ -231,6 +232,16 @@ async def get_root_rss(db: AsyncSession = Depends(get_db)) -> Response:
     return Response(
         await build_rss(db, self_path="/rss.xml"),
         media_type="application/rss+xml; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
+@app.get("/sitemap.xml", response_class=Response, responses={200: {"content": {"application/xml": {}}}})
+async def get_root_sitemap(db: AsyncSession = Depends(get_db)) -> Response:
+    """站点根路径动态 Sitemap，自动收录公开页面、已发布文章与展览项目。"""
+    return Response(
+        await build_sitemap(db),
+        media_type="application/xml; charset=utf-8",
         headers={"Cache-Control": "public, max-age=300"},
     )
 

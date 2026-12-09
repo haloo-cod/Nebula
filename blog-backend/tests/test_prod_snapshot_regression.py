@@ -18,6 +18,7 @@ from app.config import settings
 from app.database import get_db
 from app.services.rss import ATOM_NAMESPACE, CONTENT_NAMESPACE, DC_NAMESPACE, MEDIA_NAMESPACE, build_rss
 from app.services.schema_migration import migrate_existing_schema
+from app.services.sitemap import SITEMAP_NAMESPACE, build_sitemap
 from types import SimpleNamespace
 
 
@@ -70,6 +71,15 @@ async def test_prod_snapshot_migration_rss_albums_categories_and_backgrounds(tmp
                 return Response(
                     await build_rss(db, self_path="/rss.xml"),
                     media_type="application/rss+xml; charset=utf-8",
+                    headers={"Cache-Control": "public, max-age=300"},
+                )
+
+        @app.get("/sitemap.xml", response_class=Response)
+        async def root_sitemap():
+            async with sessions() as db:
+                return Response(
+                    await build_sitemap(db),
+                    media_type="application/xml; charset=utf-8",
                     headers={"Cache-Control": "public, max-age=300"},
                 )
 
@@ -160,5 +170,16 @@ async def test_prod_snapshot_migration_rss_albums_categories_and_backgrounds(tmp
                     bg_items = bg_resp.json()["items"]
                     assert len(bg_items) > 0
                     assert all((item["url"] or "").strip() for item in bg_items)
+
+            # 7. 动态 sitemap.xml 在生产快照下包含全部公开文章（含中文 slug 编码）且 XML 严格合法
+            sm_resp = await client.get("/sitemap.xml")
+            assert sm_resp.status_code == 200
+            sm_root = ET.fromstring(sm_resp.content)
+            sm_locs = [
+                el.text for el in sm_root.findall(f"{{{SITEMAP_NAMESPACE}}}url/{{{SITEMAP_NAMESPACE}}}loc")
+            ]
+            assert "https://starlitn.top/" in sm_locs
+            assert all((loc or "").startswith("https://starlitn.top/") for loc in sm_locs)
+            assert len([loc for loc in sm_locs if "/post/" in (loc or "")]) == 10
     finally:
         await engine.dispose()

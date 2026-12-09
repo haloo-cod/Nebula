@@ -97,9 +97,9 @@ server {
         proxy_send_timeout 120s;
     }
 
-    # 站点根路径 RSS 订阅别名（与 /api/v1/rss.xml 共用同一份全文 RSS）。
-    location = /rss.xml {
-        proxy_pass http://127.0.0.1:8000/rss.xml;
+    # 站点根路径动态 RSS 与 Sitemap（由后端实时生成，避免前端重新构建清空）。
+    location ~ ^/(rss|sitemap)\.xml$ {
+        proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;

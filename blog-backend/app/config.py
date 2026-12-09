@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
     COOKIE_SECURE: bool = False
     FRONTEND_URL: str = "http://localhost:5173"
+    # Sitemap 规范基址：默认使用搜索引擎主收录的一级域名，可在 .env 中覆盖。
+    SITEMAP_BASE_URL: str = "https://starlitn.top"
     REQUIRE_EMAIL_VERIFICATION: bool = False
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
