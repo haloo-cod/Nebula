@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Allow: /api/v1/rss.xml
+
+Disallow: /admin
+Disallow: /login
+Disallow: /register
+Disallow: /auth/
+Disallow: /verify-email
+Disallow: /midnight-tavern
+Disallow: /api/
+Disallow: /health
+
+Sitemap: https://starlitn.top/sitemap.xml
