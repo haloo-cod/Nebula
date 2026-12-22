@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, MoreFilled, Plus, Upload } from '@element-plus/icons-vue'
 import { api, BASE_URL, getToken, resolveUrl } from '@/api/client'
+import { fetchPostCategories } from '@/api/posts'
 import { useAdminTable } from '@/admin/composables/useAdminTable'
 import { downloadWithProgress } from '@/utils/download'
 import AdminPageHeader from '@/admin/components/AdminPageHeader.vue'
@@ -47,6 +48,22 @@ const drawerSaving = ref(false)
 const showCoverPicker = ref(false)
 const quickTagInput = ref('')
 const quickForm = ref<PostDetail | null>(null)
+const categories = ref<string[]>([])
+
+const quickCategoryOptions = computed(() => {
+  const current = (quickForm.value?.category || '').trim()
+  if (!current || categories.value.includes(current)) return categories.value
+  return [current, ...categories.value]
+})
+
+/** 加载已有文章分类（含草稿），供筛选下拉与快速编辑复用。 */
+async function loadCategories() {
+  try {
+    categories.value = await fetchPostCategories(true)
+  } catch {
+    // 分类加载失败不阻塞列表操作
+  }
+}
 
 const {
   loading,
@@ -92,15 +109,29 @@ function handleSelectionChange(rows: unknown[]) {
   selectedPosts.value = rows as PostItem[]
 }
 
+/** 将历史不补零日期（如 2026-7-22）规范化为 YYYY-MM-DD，避免日期选择器回填异常。 */
+function normalizePostDate(raw: string | null | undefined): string {
+  const trimmed = (raw || '').trim()
+  const match = /^(\d{4})[-.](\d{1,2})[-.](\d{1,2})$/.exec(trimmed)
+  if (!match) return trimmed
+  const [, year, month, day] = match
+  return `${year}-${month!.padStart(2, '0')}-${day!.padStart(2, '0')}`
+}
+
 /** 打开右侧快速编辑抽屉并加载文章详情 */
 async function openQuickEdit(post: PostItem) {
   drawerVisible.value = true
   drawerLoading.value = true
   quickTagInput.value = ''
-  quickForm.value = { ...post, tags: [...post.tags], content_md: '' }
+  quickForm.value = {
+    ...post,
+    date: normalizePostDate(post.date),
+    tags: [...post.tags],
+    content_md: '',
+  }
   try {
     const detail = await api.get<PostDetail>(`/api/v1/posts/${encodeURIComponent(post.slug)}`, true)
-    quickForm.value = { ...detail, tags: [...detail.tags] }
+    quickForm.value = { ...detail, date: normalizePostDate(detail.date), tags: [...detail.tags] }
   } catch (err: unknown) {
     ElMessage.error(err instanceof Error ? err.message : '加载文章详情失败')
     drawerVisible.value = false
@@ -136,10 +167,18 @@ async function saveQuickEdit() {
   }
   drawerSaving.value = true
   try {
-    await api.put(`/api/v1/posts/${encodeURIComponent(quickForm.value.slug)}`, quickForm.value, true)
+    const normalizedCategory = (quickForm.value.category || '').trim()
+    const normalizedDate = normalizePostDate(quickForm.value.date)
+    quickForm.value.category = normalizedCategory
+    quickForm.value.date = normalizedDate
+    await api.put(
+      `/api/v1/posts/${encodeURIComponent(quickForm.value.slug)}`,
+      { ...quickForm.value, date: normalizedDate, category: normalizedCategory },
+      true,
+    )
     ElMessage.success('文章信息已更新')
     drawerVisible.value = false
-    await loadData()
+    await Promise.all([loadData(), loadCategories()])
   } catch (err: unknown) {
     ElMessage.error(err instanceof Error ? err.message : '保存失败')
   } finally {
@@ -253,7 +292,10 @@ function asPost(row: unknown): PostItem {
   return row as PostItem
 }
 
-onMounted(() => loadData())
+onMounted(() => {
+  void loadData()
+  void loadCategories()
+})
 </script>
 
 <template>
@@ -281,14 +323,17 @@ onMounted(() => loadData())
     <!-- 单行轻量筛选与批量操作栏 -->
     <div class="admin-toolbar">
       <div class="admin-toolbar-group">
-        <el-input
+        <el-select
           v-model="keyword"
-          placeholder="按分类搜索并回车..."
+          filterable
           clearable
-          style="width: 240px"
-          @keyup.enter="handleSearch"
+          placeholder="按分类筛选"
+          style="width: 220px"
+          @change="handleSearch"
           @clear="handleSearch"
-        />
+        >
+          <el-option v-for="cat in categories" :key="cat" :label="cat" :value="cat" />
+        </el-select>
         <div class="admin-segmented" role="tablist" aria-label="发布状态筛选">
           <button
             type="button"
@@ -364,7 +409,11 @@ onMounted(() => loadData())
             <el-tag v-for="tag in row.tags" :key="tag" size="small" type="info">{{ tag }}</el-tag>
           </div>
         </div>
-        <el-empty v-if="!loading && filteredData.length === 0" description="暂无文章" :image-size="68" />
+        <el-empty
+          v-if="!loading && filteredData.length === 0"
+          description="暂无文章"
+          :image-size="68"
+        />
       </div>
 
       <!-- 桌面端表格 -->
@@ -379,7 +428,12 @@ onMounted(() => loadData())
         <el-table-column label="文章" min-width="280">
           <template #default="{ row }">
             <div class="post-cell">
-              <img v-if="row.cover_url" :src="resolveUrl(row.cover_url)" class="post-thumb" alt="" />
+              <img
+                v-if="row.cover_url"
+                :src="resolveUrl(row.cover_url)"
+                class="post-thumb"
+                alt=""
+              />
               <div v-else class="post-thumb post-thumb--empty">文</div>
               <div class="post-cell-copy">
                 <div class="post-cell-title">
@@ -472,24 +526,54 @@ onMounted(() => loadData())
           <div v-else class="quick-cover-empty">暂未设置封面图片</div>
           <div class="quick-cover-actions">
             <el-button size="small" @click="showCoverPicker = true">更换封面</el-button>
-            <el-button v-if="quickForm.cover_url" size="small" link @click="quickForm.cover_url = ''">
+            <el-button
+              v-if="quickForm.cover_url"
+              size="small"
+              link
+              @click="quickForm.cover_url = ''"
+            >
               清除
             </el-button>
           </div>
         </div>
 
-        <el-form label-position="top">
+        <el-form label-position="top" @submit.prevent>
           <el-form-item label="文章标题">
             <el-input v-model="quickForm.title" placeholder="文章标题" />
           </el-form-item>
           <el-form-item label="所属分类">
-            <el-input v-model="quickForm.category" placeholder="如：技术、随笔" />
+            <el-select
+              v-model="quickForm.category"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              placeholder="选择已有分类，或输入新分类"
+              style="width: 100%"
+              @clear="quickForm.category = ''"
+            >
+              <el-option v-for="cat in quickCategoryOptions" :key="cat" :label="cat" :value="cat" />
+            </el-select>
           </el-form-item>
           <el-form-item label="发布日期">
-            <el-input v-model="quickForm.date" placeholder="YYYY-MM-DD" />
+            <el-date-picker
+              v-model="quickForm.date"
+              type="date"
+              format="YYYY-MM-DD"
+              value-format="YYYY-MM-DD"
+              placeholder="选择发布日期"
+              clearable
+              style="width: 100%"
+              @clear="quickForm.date = ''"
+            />
           </el-form-item>
           <el-form-item label="摘要">
-            <el-input v-model="quickForm.description" type="textarea" :rows="3" placeholder="简短摘要" />
+            <el-input
+              v-model="quickForm.description"
+              type="textarea"
+              :rows="3"
+              placeholder="简短摘要"
+            />
           </el-form-item>
           <el-form-item label="标签">
             <div class="quick-tags">
@@ -532,7 +616,9 @@ onMounted(() => loadData())
       <template #footer>
         <div class="quick-drawer-footer">
           <el-button v-if="quickForm" @click="goEdit(quickForm.slug)">打开全文编辑器</el-button>
-          <el-button type="primary" :loading="drawerSaving" @click="saveQuickEdit">保存修改</el-button>
+          <el-button type="primary" :loading="drawerSaving" @click="saveQuickEdit"
+            >保存修改</el-button
+          >
         </div>
       </template>
     </el-drawer>

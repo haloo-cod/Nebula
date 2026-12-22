@@ -51,10 +51,20 @@ const albumForm = ref({
   title: '',
   description: '',
   orientation: 'portrait',
+  date: '' as string | null,
   cover_image_id: null as number | null,
 })
 const editingAlbumId = ref(0)
 const showCoverPicker = ref(false)
+
+/** 获取本地当天日期（YYYY.MM.DD），作为新建相册时的默认展示日期。 */
+function formatTodayDate(): string {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}.${month}.${day}`
+}
 
 // ============ 照片管理状态 ============
 const currentAlbum = ref<AlbumDetail | null>(null)
@@ -80,7 +90,13 @@ async function loadAlbums() {
 /** 打开新建相册弹窗 */
 function openCreateAlbum() {
   isEditAlbum.value = false
-  albumForm.value = { title: '', description: '', orientation: 'portrait', cover_image_id: null }
+  albumForm.value = {
+    title: '',
+    description: '',
+    orientation: 'portrait',
+    date: formatTodayDate(),
+    cover_image_id: null,
+  }
   showAlbumDialog.value = true
 }
 
@@ -92,6 +108,7 @@ function openEditAlbum(album: AlbumItem) {
     title: album.title,
     description: album.description,
     orientation: album.orientation,
+    date: album.date || '',
     cover_image_id: album.cover_image_id,
   }
   showAlbumDialog.value = true
@@ -109,11 +126,15 @@ async function saveAlbum() {
   }
   savingAlbum.value = true
   try {
+    const payload = {
+      ...albumForm.value,
+      date: albumForm.value.date ?? '',
+    }
     if (isEditAlbum.value) {
-      await api.put(`/api/v1/albums/${editingAlbumId.value}`, albumForm.value, true)
+      await api.put(`/api/v1/albums/${editingAlbumId.value}`, payload, true)
       ElMessage.success('更新成功')
     } else {
-      await api.post('/api/v1/albums', albumForm.value, true)
+      await api.post('/api/v1/albums', payload, true)
       ElMessage.success('创建成功')
     }
     showAlbumDialog.value = false
@@ -156,6 +177,7 @@ async function enterPhotoManage(album: AlbumItem) {
 /** 返回相册列表 */
 function backToList() {
   currentAlbum.value = null
+  void loadAlbums()
 }
 
 /** 显式打开照片选择器，避免 el-button 嵌套 label 时点击失效 */
@@ -288,7 +310,7 @@ onMounted(() => loadAlbums())
             </template>
           </el-table-column>
           <el-table-column prop="photo_count" label="照片数" width="80" />
-          <el-table-column prop="date" label="日期" width="100" />
+          <el-table-column prop="date" label="日期" width="120" />
           <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }: { row: any }">
               <el-button type="primary" link size="small" @click="enterPhotoManage(row)"
@@ -363,7 +385,7 @@ onMounted(() => loadAlbums())
       :title="isEditAlbum ? '编辑相册' : '新建相册'"
       width="440px"
     >
-      <el-form label-position="top">
+      <el-form label-position="top" @submit.prevent>
         <el-form-item label="标题">
           <el-input v-model="albumForm.title" placeholder="相册标题" />
         </el-form-item>
@@ -373,6 +395,17 @@ onMounted(() => loadAlbums())
             type="textarea"
             :rows="2"
             placeholder="相册描述"
+          />
+        </el-form-item>
+        <el-form-item label="相册日期">
+          <el-date-picker
+            v-model="albumForm.date"
+            type="date"
+            format="YYYY.MM.DD"
+            value-format="YYYY.MM.DD"
+            placeholder="选择日期（留空则使用创建时间）"
+            clearable
+            style="width: 100%"
           />
         </el-form-item>
         <el-form-item label="照片方向">

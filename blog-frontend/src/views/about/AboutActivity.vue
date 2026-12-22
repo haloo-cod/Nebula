@@ -174,6 +174,19 @@ function onHeatmapClick(event: MouseEvent) {
   if (hasHeatmapDragged.value) event.stopPropagation()
 }
 
+/** 将相册展示日期（YYYY.MM.DD 或旧版 YYYY.MM）转为活动时间线使用的 YYYY-MM-DD。 */
+function formatAlbumActivityDate(rawDate: string): string {
+  const trimmed = rawDate.trim()
+  if (!trimmed) return ''
+  if (/^\d{4}[.-]\d{2}[.-]\d{2}$/.test(trimmed)) {
+    return trimmed.replace(/\./g, '-')
+  }
+  if (/^\d{4}[.-]\d{2}$/.test(trimmed)) {
+    return `${trimmed.replace(/\./g, '-')}-01`
+  }
+  return ''
+}
+
 // 从后端 API 加载多类型活动
 onMounted(async () => {
   try {
@@ -222,7 +235,7 @@ onMounted(async () => {
           id: `album-${album.id}`,
           type: '相册',
           title: album.title,
-          date: album.date ? `${album.date.replace('.', '-')}-01` : '',
+          date: formatAlbumActivityDate(album.date),
           url: '/images',
         })
       }

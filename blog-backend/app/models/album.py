@@ -16,6 +16,8 @@ class Album(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     orientation: Mapped[str] = mapped_column(String(20), default="portrait")  # 'portrait' | 'landscape'
+    # 自定义展示日期（YYYY.MM.DD）；为空时自动回退到 created_at，兼容存量相册。
+    album_date: Mapped[str] = mapped_column(String(20), default="")
     cover_image_id: Mapped[int | None] = mapped_column(
         ForeignKey("uploaded_images.id"), nullable=True, default=None
     )

@@ -65,6 +65,12 @@ export async function fetchPostStats(): Promise<PostStat[]> {
   return api.get<PostStat[]>('/api/v1/posts/stats')
 }
 
+/** 获取已有博文分类列表（后台可传 includeDrafts=true 包含草稿分类）。 */
+export async function fetchPostCategories(includeDrafts = false): Promise<string[]> {
+  const query = includeDrafts ? '?include_drafts=true' : ''
+  return api.get<string[]>(`/api/v1/posts/categories${query}`, includeDrafts)
+}
+
 /**
  * 将后端 PostListItem 转为前端 Post 类型（兼容现有组件）
  * 注意：content 字段为空，需要单独获取详情

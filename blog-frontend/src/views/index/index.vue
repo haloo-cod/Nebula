@@ -155,6 +155,23 @@
             </PanelFallbackGlass>
           </div>
         </div>
+        <!-- 右侧底：页脚与网站存活正计时（与左侧轮播图底部齐平） -->
+        <div class="bottom-right-footer">
+          <LiquidGlass
+            v-if="ui.liquidGlassEnabled"
+            :cornerRadius="16"
+            :theme="ui.theme"
+            :blur-radius="ui.liquidGlassBlur"
+            :allow-reveal="allowLiquidGlassReveal"
+            :ripple-trail="true"
+            class="panel-liquid-glass"
+          >
+            <SiteFooterPanel />
+          </LiquidGlass>
+          <PanelFallbackGlass v-else static-blur>
+            <SiteFooterPanel />
+          </PanelFallbackGlass>
+        </div>
       </div>
     </div>
   </div>
@@ -170,6 +187,7 @@ import DigitalClockPanel from '@/components/panels/DigitalClockPanel.vue'
 import Carousel from '@/components/panels/Carousel.vue'
 import PostCarousel from '@/components/panels/PostCarousel.vue'
 import MomentCarousel from '@/components/panels/MomentCarousel.vue'
+import SiteFooterPanel from '@/components/panels/SiteFooterPanel.vue'
 import LiquidGlass from '@/components/liquid-glass/LiquidGlass.vue'
 import { useTypewriter } from '@/composables/useTypewriter'
 import { useUIStore } from '@/stores/ui'
@@ -510,13 +528,13 @@ const containerClass = computed(() => {
 .bottom-grid {
   display: grid;
   grid-template-columns: calc(40% - 8px) calc(60% - 8px);
-  grid-template-rows: 350px 96px auto;
+  grid-template-rows: 350px 96px 300px 106px;
   gap: 16px;
 }
 
 .bottom-left {
   grid-column: 1;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 4;
   display: flex;
   height: 900px;
   margin-bottom: 16px;
@@ -546,6 +564,14 @@ const containerClass = computed(() => {
   grid-row: 3;
   display: flex;
   height: 300px;
+}
+
+.bottom-right-footer {
+  grid-column: 2;
+  grid-row: 4;
+  display: flex;
+  height: 106px;
+  box-sizing: border-box;
 }
 
 .bottom-right-bottom-inner {
@@ -588,6 +614,13 @@ const containerClass = computed(() => {
     grid-column: 1;
     grid-row: auto;
     height: auto;
+  }
+
+  .bottom-right-footer {
+    grid-column: 1;
+    grid-row: auto;
+    height: auto;
+    min-height: 96px;
   }
 
   .bottom-right-bottom-inner {

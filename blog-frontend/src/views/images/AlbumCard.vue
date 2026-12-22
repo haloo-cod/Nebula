@@ -30,7 +30,7 @@
         <PanelFallbackGlass
           v-else
           class="unit-glass unit-glass--fallback"
-          :style="{ backgroundImage: `url(${ui.currentBgUrl})` }"
+          :style="ui.currentBgUrl ? { backgroundImage: `url(${ui.currentBgUrl})` } : undefined"
         >
           <div class="unit-bezel">
             <div class="unit-mat">
@@ -75,7 +75,7 @@
         <PanelFallbackGlass
           v-else
           class="unit-glass unit-glass--fallback"
-          :style="{ backgroundImage: `url(${ui.currentBgUrl})` }"
+          :style="ui.currentBgUrl ? { backgroundImage: `url(${ui.currentBgUrl})` } : undefined"
         >
           <div class="unit-bezel">
             <div class="unit-mat">
@@ -115,7 +115,7 @@
                 @load="onImageLoad(album.cover)"
               />
               <div class="unit-overlay">
-                <span class="unit-overlay__count">{{ album.photos.length }} 张照片</span>
+                <span class="unit-overlay__count">{{ photoCount }} 张照片</span>
                 <span class="unit-overlay__hint">Click to Open</span>
               </div>
             </div>
@@ -124,7 +124,7 @@
         <PanelFallbackGlass
           v-else
           class="unit-glass unit-glass--fallback"
-          :style="{ backgroundImage: `url(${ui.currentBgUrl})` }"
+          :style="ui.currentBgUrl ? { backgroundImage: `url(${ui.currentBgUrl})` } : undefined"
         >
           <div class="unit-bezel">
             <div class="unit-mat">
@@ -137,7 +137,7 @@
                 @load="onImageLoad(album.cover)"
               />
               <div class="unit-overlay">
-                <span class="unit-overlay__count">{{ album.photos.length }} 张照片</span>
+                <span class="unit-overlay__count">{{ photoCount }} 张照片</span>
                 <span class="unit-overlay__hint">Click to Open</span>
               </div>
             </div>
@@ -158,7 +158,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import LiquidGlass from '@/components/liquid-glass/LiquidGlass.vue'
 import PanelFallbackGlass from '@/components/panels/PanelFallbackGlass.vue'
 import { useUIStore } from '@/stores/ui'
@@ -166,9 +166,12 @@ import type { Album } from '@/types'
 
 const ui = useUIStore()
 
-defineProps<{
+const props = defineProps<{
   album: Album
 }>()
+
+/** 展示真实的相册照片总数，避免被列表接口的 3 张堆叠预览图截断。 */
+const photoCount = computed(() => props.album.photoCount ?? props.album.photos.length)
 
 const emit = defineEmits<{
   open: [album: Album]

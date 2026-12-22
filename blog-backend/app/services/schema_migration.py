@@ -57,6 +57,11 @@ async def migrate_existing_schema(engine: AsyncEngine) -> None:
         )
         if "rss_url" not in friend_columns:
             await conn.execute(text("ALTER TABLE friends ADD COLUMN rss_url VARCHAR(2048) NOT NULL DEFAULT ''"))
+        album_columns = await conn.run_sync(
+            lambda sync_conn: {column["name"] for column in inspect(sync_conn).get_columns("albums")}
+        )
+        if "album_date" not in album_columns:
+            await conn.execute(text("ALTER TABLE albums ADD COLUMN album_date VARCHAR(20) NOT NULL DEFAULT ''"))
         bg_columns = await conn.run_sync(
             lambda sync_conn: {column["name"] for column in inspect(sync_conn).get_columns("backgrounds")}
         )

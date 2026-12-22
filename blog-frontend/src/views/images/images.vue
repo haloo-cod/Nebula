@@ -42,7 +42,7 @@
             <p>{{ currentAlbum.description }}</p>
           </div>
           <div class="album-detail__count">
-            共 <strong>{{ currentAlbum.photos.length }}</strong> 瞬间
+            共 <strong>{{ currentAlbum.photoCount }}</strong> 瞬间
           </div>
         </div>
         <p v-if="albumLoading" role="status">照片加载中...</p>

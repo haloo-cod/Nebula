@@ -5,15 +5,16 @@ FastAPI 应用入口
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import FastAPI, HTTPException, Depends, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse, FileResponse
 from sqlalchemy import delete, select, text, or_
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.router import router as v1_router
 from app.config import settings, validate_production_settings
-from app.database import engine, AsyncSessionLocal
+from app.database import engine, AsyncSessionLocal, get_db
 from app.middleware.cors import setup_cors
 from app.models.user import User
 from app.models.analytics import AnalyticsEvent
@@ -25,6 +26,8 @@ from app.services.post_download import cleanup_expired_post_archives
 from app.services.analytics import utc_now
 from app.services.friend import sync_friends_json
 from app.services.file import resolve_upload_path
+from app.services.rss import build_rss
+from app.services.sitemap import build_sitemap
 
 for _upload_subdir in ("images", "books", "files", "backgrounds"):
     (settings.UPLOAD_DIR / _upload_subdir).mkdir(parents=True, exist_ok=True)
@@ -178,9 +181,12 @@ async def serve_upload_file(
         # 3. 尝试从 Background 查找（视频）
         if file_path.startswith("backgrounds/"):
             result = await db.execute(
-                select(Background).where(Background.media_url == f"/uploads/{file_path}")
+                select(Background)
+                .where(Background.media_url == f"/uploads/{file_path}")
+                .order_by(Background.id.asc())
+                .limit(1)
             )
-            background = result.scalar_one_or_none()
+            background = result.scalars().first()
             if background:
                 if background.storage_backend == "r2" and background.r2_key and settings.R2_ENABLED:
                     from app.services.r2_storage import get_r2_client
@@ -218,6 +224,26 @@ app.include_router(v1_router)
 @app.get("/")
 async def root():
     return {"message": "Starlit Blog API is running"}
+
+
+@app.get("/rss.xml", response_class=Response, responses={200: {"content": {"application/rss+xml": {}}}})
+async def get_root_rss(db: AsyncSession = Depends(get_db)) -> Response:
+    """站点根路径 RSS 订阅别名，与 /api/v1/rss.xml 内容一致。"""
+    return Response(
+        await build_rss(db, self_path="/rss.xml"),
+        media_type="application/rss+xml; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
+@app.get("/sitemap.xml", response_class=Response, responses={200: {"content": {"application/xml": {}}}})
+async def get_root_sitemap(db: AsyncSession = Depends(get_db)) -> Response:
+    """站点根路径动态 Sitemap，自动收录公开页面、已发布文章与展览项目。"""
+    return Response(
+        await build_sitemap(db),
+        media_type="application/xml; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 @app.get("/health")
